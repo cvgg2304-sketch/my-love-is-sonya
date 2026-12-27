@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ты меня любишь? ❤</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: radial-gradient(circle at center, #140208 0%, #050002 65%, #000000 100%);
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 180, 195, 0.55);
+      font-size: 14px;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1.2s ease;
+      text-align: center;
+      width: 90%;
+    }
+
+    .hint.visible {
+      opacity: 1;
+    }
+
+    /* Стартовый экран с вопросом */
+    .intro-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at center, rgba(28, 3, 12, 0.92) 0%, rgba(5, 0, 2, 0.98) 100%);
+      z-index: 100;
+      padding: 24px;
+      transition: opacity 0.8s ease, transform 0.8s ease;
+    }
+
+    .intro-overlay.hidden {
+      opacity: 0;
+      transform: scale(1.06);
+      pointer-events: none;
+    }
+
+    .question-box {
+      text-align: center;
+      max-width: 420px;
+      width: 100%;
+      animation: floatBox 3s ease-in-out infinite;
+    }
+
+    @keyframes floatBox {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    .heart-icon {
+      font-size: 48px;
+      margin-bottom: 18px;
+      display: inline-block;
+      filter: drop-shadow(0 0 18px rgba(255, 42, 85, 0.8));
+      animation: beatIcon 1.3s infinite;
+    }
+
+    @keyframes beatIcon {
+      0%, 100% { transform: scale(1); }
+      15% { transform: scale(1.18); }
+      30% { transform: scale(1); }
+      45% { transform: scale(1.12); }
+    }
+
+    .question-title {
+      color: #ffffff;
+      font-size: clamp(28px, 6vw, 40px);
+      font-weight: 700;
+      margin-bottom: 36px;
+      text-shadow: 0 0 25px rgba(255, 77, 109, 0.75);
+      letter-spacing: 0.4px;
+    }
+
+    .buttons-row {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .yes-btn {
+      background: linear-gradient(135deg, #ff2a55 0%, #c9184a 100%);
+      color: #ffffff;
+      border: none;
+      border-radius: 50px;
+      padding: 16px 46px;
+      font-size: 20px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 28px rgba(255, 42, 85, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+      letter-spacing: 0.5px;
+    }
+
+    .yes-btn:hover {
+      transform: translateY(-3px) scale(1.05);
+      box-shadow: 0 12px 34px rgba(255, 42, 85, 0.7);
+      filter: brightness(1.08);
+    }
+
+    .yes-btn:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body>
+  <div class="intro-overlay" id="intro">
+    <div class="question-box">
+      <div class="heart-icon">❤</div>
+      <h1 class="question-title">ты меня любишь?</h1>
+      <div class="buttons-row">
+        <button class="yes-btn" onclick="startHeart(event)">да</button>
+        <button class="yes-btn" onclick="startHeart(event)">да</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="scene"></canvas>
+  <div class="hint" id="hint">проведи пальцем любимая</div>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const hint = document.getElementById('hint');
+    const intro = document.getElementById('intro');
+
+    let width, height, dpr;
+    let words = [];
+    let outlineDots = [];
+    let particles = [];
+    let bgStars = [];
+    let burstParticles = [];
+    let started = false;
+
+    const mouse = { x: -9999, y: -9999, active: false };
+    let pulseBoost = 0;
+
+    const phrases = [
+      "я тебя люблю киса",
+      "I love you kitty",
+      "Te amo gatita",
+      "Je t'aime minette",
+      "Ti amo gattina",
+      "Ich liebe dich Kätzchen",
+      "사랑해 고양이",
+      "愛してる子猫ちゃん",
+      "我爱你小猫咪",
+      "Eu te amo gatinha",
+      "Aku cinta kamu manis",
+      "Seni seviyorum kedicik",
+      "Я тебе кохаю кицю",
+      "Kocham cię kotku",
+      "Ik hou van jou poesje",
+      "Σ' αγαπώ γατούλα",
+      "Jag älskar dig kisse",
+      "Anh yêu em mèo con",
+      "ฉันรักเธอเหมียวน้อย",
+      "Te quiero gatita",
+      "Volim te maco",
+      "Miluji tě kočičko",
+      "Szeretlek cicus",
+      "Te iubesc pisicuțo",
+      "я тебя люблю киса ❤"
+    ];
+
+    const palette = [
+      { color: "#ff2a55", glow: "rgba(255, 42, 85, 0.65)" },
+      { color: "#ff5c7c", glow: "rgba(255, 92, 124, 0.55)" },
+      { color: "#ff8fa3", glow: "rgba(255, 143, 163, 0.45)" },
+      { color: "#e01e37", glow: "rgba(224, 30, 55, 0.6)" },
+      { color: "#ffccd5", glow: "rgba(255, 204, 213, 0.5)" },
+      { color: "#c9184a", glow: "rgba(201, 24, 74, 0.55)" }
+    ];
+
+    function startHeart(e) {
+      if (started) return;
+      started = true;
+      intro.classList.add('hidden');
+      document.title = "Я тебя люблю киса ❤";
+
+      const bx = e ? e.clientX : width / 2;
+      const by = e ? e.clientY : height / 2;
+      pulseBoost = 0.11;
+      spawnBurst(bx, by, 50);
+
+      setTimeout(() => {
+        hint.classList.add('visible');
+      }, 900);
+    }
+
+    function getHeartBoundsAtY(targetNormY) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      const steps = 1000;
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        if (Math.abs(y - targetNormY) < 0.25) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+        }
+      }
+      if (minX === Infinity) return null;
+      return { minX, maxX };
+    }
+
+    function initScene() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      words = [];
+      outlineDots = [];
+      bgStars = [];
+      particles = [];
+
+      const unit = Math.min(width / 38, height / 36);
+      const centerX = width / 2;
+      const centerY = height / 2 - unit * 1.5;
+
+      const outlineCount = 140;
+      for (let i = 0; i < outlineCount; i++) {
+        const t = (i / outlineCount) * Math.PI * 2;
+        const hx = 16 * Math.pow(Math.sin(t), 3);
+        const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        outlineDots.push({
+          relX: hx * unit,
+          relY: -hy * unit,
+          phase: Math.random() * Math.PI * 2,
+          size: i % 5 === 0 ? 4 : 2
+        });
+      }
+
+      const rowHeight = Math.max(9.5, unit * 0.8);
+      const baseFontSize = Math.max(7, rowHeight * 0.68);
+
+      for (let normY = 12.2; normY >= -16.2; normY -= (rowHeight / unit)) {
+        const segments = [];
+        if (normY > 5.0) {
+          let minRight = Infinity;
+          let maxRight = -Infinity;
+          for (let i = 0; i <= 500; i++) {
+            const t = (i / 500) * Math.PI;
+            const x = 16 * Math.pow(Math.sin(t), 3);
+            const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+            if (Math.abs(y - normY) < 0.22) {
+              if (x < minRight) minRight = x;
+              if (x > maxRight) maxRight = x;
+            }
+          }
+          if (minRight !== Infinity && maxRight - minRight > 0.5) {
+            segments.push({ minX: -maxRight, maxX: -minRight });
+            segments.push({ minX: minRight, maxX: maxRight });
+          }
+        } else {
+          const bounds = getHeartBoundsAtY(normY);
+          if (bounds && bounds.maxX - bounds.minX > 0.5) {
+            segments.push(bounds);
+          }
+        }
+
+        const py = centerY - normY * unit;
+
+        for (const seg of segments) {
+          const leftPx = centerX + seg.minX * unit + 3;
+          const rightPx = centerX + seg.maxX * unit - 3;
+          const segWidth = rightPx - leftPx;
+          if (segWidth < 14) continue;
+
+          let rowItems = [];
+          let usedWidth = 0;
+          const gap = baseFontSize * 0.45;
+
+          let attempts = 0;
+          while (attempts < 45) {
+            attempts++;
+            const remaining = segWidth - usedWidth;
+            if (remaining < 24) break;
+
+            const candidates = phrases.filter(p => {
+              const estWidth = p.length * baseFontSize * 0.52;
+              return estWidth <= remaining;
+            });
+
+            if (candidates.length === 0) break;
+
+            const phrase = candidates[Math.floor(Math.random() * candidates.length)];
+            const isMain = phrase.startsWith("я тебя люблю киса");
+            const fontSize = isMain ? baseFontSize + 1.0 : baseFontSize;
+            const weight = isMain ? "700" : "500";
+
+            ctx.font = `${weight} ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+            const actualWidth = ctx.measureText(phrase).width;
+
+            if (actualWidth <= remaining) {
+              const style = palette[Math.floor(Math.random() * palette.length)];
+              rowItems.push({
+                text: phrase,
+                width: actualWidth,
+                fontSize,
+                weight,
+                color: isMain ? "#ffffff" : style.color,
+                glow: isMain ? "rgba(255, 77, 109, 0.95)" : style.glow,
+                isMain
+              });
+              usedWidth += actualWidth + gap;
+            }
+          }
+
+          if (rowItems.length > 0) {
+            usedWidth -= gap;
+            let cursorX = leftPx + (segWidth - usedWidth) / 2;
+
+            for (const item of rowItems) {
+              const wordCenterX = cursorX + item.width / 2;
+              words.push({
+                text: item.text,
+                relX: wordCenterX - centerX,
+                relY: py - centerY,
+                x: width / 2 + (Math.random() - 0.5) * width * 1.4,
+                y: height / 2 + (Math.random() - 0.5) * height * 1.4,
+                vx: 0,
+                vy: 0,
+                fontSize: item.fontSize,
+                weight: item.weight,
+                color: item.color,
+                glow: item.glow,
+                isMain: item.isMain,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.8 + Math.random() * 1.2
+              });
+              cursorX += item.width + gap;
+            }
+          }
+        }
+      }
+
+      for (let i = 0; i < 90; i++) {
+        bgStars.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: Math.random() * 1.6 + 0.3,
+          alpha: Math.random() * 0.6 + 0.1,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      for (let i = 0; i < 38; i++) {
+        particles.push(createFloatingHeart(true));
+      }
+    }
+
+    function createFloatingHeart(randomY = false) {
+      return {
+        x: Math.random() * width,
+        y: randomY ? Math.random() * height : height + 20,
+        size: Math.random() * 10 + 5,
+        speedY: Math.random() * 0.7 + 0.3,
+        drift: Math.random() * 1.5 - 0.75,
+        phase: Math.random() * Math.PI * 2,
+        alpha: Math.random() * 0.35 + 0.1
+      };
+    }
+
+    function drawMiniHeart(x, y, size, color, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      const s = size / 2;
+      ctx.moveTo(0, s * 0.4);
+      ctx.bezierCurveTo(0, -s * 0.3, -s, -s * 0.3, -s, s * 0.3);
+      ctx.bezierCurveTo(-s, s * 0.8, 0, s * 1.2, 0, s * 1.5);
+      ctx.bezierCurveTo(0, s * 1.2, s, s * 0.8, s, s * 0.3);
+      ctx.bezierCurveTo(s, -s * 0.3, 0, -s * 0.3, 0, s * 0.4);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function spawnBurst(bx, by, count = 32) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+        const speed = Math.random() * 4.8 + 1.5;
+        burstParticles.push({
+          x: bx,
+          y: by,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: Math.random() * 9 + 5,
+          alpha: 1,
+          color: palette[Math.floor(Math.random() * palette.length)].color
+        });
+      }
+    }
+
+    function animate(now) {
+      const t = now * 0.001;
+      ctx.clearRect(0, 0, width, height);
+
+      const unit = Math.min(width / 38, height / 36);
+      const centerX = width / 2;
+      const centerY = height / 2 - unit * 1.5;
+
+      const beatCycle = (t * 1.15) % 1;
+      let beat = 0;
+      if (beatCycle < 0.15) {
+        beat = Math.sin((beatCycle / 0.15) * Math.PI) * 0.055;
+      } else if (beatCycle > 0.22 && beatCycle < 0.38) {
+        beat = Math.sin(((beatCycle - 0.22) / 0.16) * Math.PI) * 0.032;
+      }
+      pulseBoost *= 0.92;
+      const heartScale = 1 + beat + pulseBoost;
+
+      const glowRadius = unit * 22 * heartScale;
+      const radGrad = ctx.createRadialGradient(centerX, centerY, unit * 2, centerX, centerY, glowRadius);
+      radGrad.addColorStop(0, `rgba(255, 30, 75, ${0.18 + beat * 1.5})`);
+      radGrad.addColorStop(0.55, "rgba(180, 15, 50, 0.05)");
+      radGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = radGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const s of bgStars) {
+        const a = s.alpha * (0.6 + 0.4 * Math.sin(t * 2 + s.phase));
+        ctx.fillStyle = `rgba(255, 220, 230, ${a})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.y -= p.speedY;
+        p.x += Math.sin(t + p.phase) * 0.4 + p.drift * 0.15;
+        if (p.y < -25) {
+          particles[i] = createFloatingHeart(false);
+        }
+        drawMiniHeart(p.x, p.y, p.size, "#ff4d6d", p.alpha);
+      }
+
+      if (started) {
+        for (const dot of outlineDots) {
+          const dx = centerX + dot.relX * heartScale;
+          const dy = centerY + dot.relY * heartScale;
+          const a = 0.25 + 0.25 * Math.sin(t * 2.5 + dot.phase);
+          if (dot.size > 2) {
+            drawMiniHeart(dx, dy, 6, "#ff4d6d", a + 0.15);
+          } else {
+            ctx.fillStyle = `rgba(255, 92, 124, ${a})`;
+            ctx.beginPath();
+            ctx.arc(dx, dy, dot.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        for (const w of words) {
+          const targetX = centerX + w.relX * heartScale;
+          const targetY = centerY + w.relY * heartScale;
+
+          let pushX = 0;
+          let pushY = 0;
+          let hoverBoost = 0;
+
+          if (mouse.active) {
+            const dx = w.x - mouse.x;
+            const dy = w.y - mouse.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const radius = 100;
+            if (dist < radius && dist > 0.1) {
+              const force = (1 - dist / radius);
+              pushX = (dx / dist) * force * 22;
+              pushY = (dy / dist) * force * 22;
+              hoverBoost = force;
+            }
+          }
+
+          w.vx = (w.vx + (targetX + pushX - w.x) * 0.08) * 0.78;
+          w.vy = (w.vy + (targetY + pushY - w.y) * 0.08) * 0.78;
+          w.x += w.vx;
+          w.y += w.vy;
+
+          const shimmer = 0.75 + 0.25 * Math.sin(t * w.speed + w.phase);
+          const alpha = Math.min(1, shimmer + hoverBoost * 0.5 + (w.isMain ? 0.25 : 0));
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `${w.weight} ${w.fontSize * (1 + hoverBoost * 0.2)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+          if (w.isMain || hoverBoost > 0.2 || beat > 0.03) {
+            ctx.shadowColor = w.glow;
+            ctx.shadowBlur = w.isMain ? 12 : 10 * Math.max(hoverBoost, beat * 12);
+          }
+
+          ctx.fillStyle = hoverBoost > 0.35 ? "#ffffff" : w.color;
+          ctx.fillText(w.text, w.x, w.y);
+          ctx.restore();
+        }
+      }
+
+      for (let i = burstParticles.length - 1; i >= 0; i--) {
+        const bp = burstParticles[i];
+        bp.x += bp.vx;
+        bp.y += bp.vy;
+        bp.vy += 0.06;
+        bp.alpha -= 0.018;
+        if (bp.alpha <= 0) {
+          burstParticles.splice(i, 1);
+          continue;
+        }
+        drawMiniHeart(bp.x, bp.y, bp.size, bp.color, bp.alpha);
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (!started) return;
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.active = true;
+    });
+
+    window.addEventListener('mouseleave', () => {
+      mouse.active = false;
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!started) return;
+      if (e.touches.length > 0) {
+        mouse.x = e.touches[0].clientX;
+        mouse.y = e.touches[0].clientY;
+        mouse.active = true;
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchend', () => {
+      mouse.active = false;
+    });
+
+    window.addEventListener('click', (e) => {
+      if (!started) return;
+      pulseBoost = 0.09;
+      spawnBurst(e.clientX, e.clientY);
+      hint.classList.remove('visible');
+    });
+
+    window.addEventListener('dblclick', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    window.addEventListener('resize', initScene);
+
+    initScene();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
